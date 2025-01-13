@@ -85,13 +85,13 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
-		return fmt.Errorf("Erreur lors de la création de la requête HTTP : %v", err)
+		return fmt.Errorf("erreur lors de la création de la requête HTTP : %v", err)
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0")
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("Erreur lors de la requête HTTP : %v", err)
+		return fmt.Errorf("erreur lors de la requête HTTP : %v", err)
 	}
 	defer resp.Body.Close()
 
@@ -99,7 +99,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	log.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("Erreur : statut HTTP %d", resp.StatusCode)
+		return fmt.Errorf("erreur : statut HTTP %d", resp.StatusCode)
 	}
 
 	log.Printf("Téléchargement de %s\n", url)
@@ -110,7 +110,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	out, err := os.Create(filepath)
 
 	if err != nil {
-		return fmt.Errorf("Erreur lors de la création du fichier : %v", err)
+		return fmt.Errorf("erreur lors de la création du fichier : %v", err)
 	}
 	defer out.Close()
 
@@ -125,7 +125,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 		n, err := reader.Read(buf)
 		if n > 0 {
 			if _, err := out.Write(buf[:n]); err != nil {
-				return fmt.Errorf("Erreur lors de l'écriture dans le fichier : %v", err)
+				return fmt.Errorf("erreur lors de l'écriture dans le fichier : %v", err)
 			}
 			totalRead += int64(n)
 			DisplayProgressBar(totalRead, contentLength)
@@ -134,7 +134,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 			break
 		}
 		if err != nil {
-			return fmt.Errorf("Erreur lors du téléchargement : %v", err)
+			return fmt.Errorf("erreur lors du téléchargement : %v", err)
 		}
 	}
 
@@ -199,7 +199,7 @@ func ParseRateLimit(rateLimitStr string) (int64, error) {
 	case 'M':
 		return rate * 1024 * 1024, nil
 	default:
-		return 0, fmt.Errorf("Unité inconnue: %v", unit)
+		return 0, fmt.Errorf("unité inconnue: %v", unit)
 	}
 }
 
@@ -213,12 +213,12 @@ func CreateOutputDirectory(url string) (string, error) {
 	// Créer le répertoire
 	outputDir, err := ResolvePath(domain)
 	if err != nil {
-		return "", fmt.Errorf("Erreur lors de la résolution du chemin : %v", err)
+		return "", fmt.Errorf("erreur lors de la résolution du chemin : %v", err)
 	}
 
 	err = os.MkdirAll(outputDir, os.ModePerm)
 	if err != nil {
-		return "", fmt.Errorf("Erreur lors de la création du répertoire : %v", err)
+		return "", fmt.Errorf("erreur lors de la création du répertoire : %v", err)
 	}
 
 	return outputDir, nil
@@ -229,19 +229,19 @@ func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPath
 	// Créer le répertoire de sortie
 	outputDir, err := CreateOutputDirectory(url)
 	if err != nil {
-		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
+		return fmt.Errorf("erreur lors de la configuration du répertoire de sortie : %v", err)
 	}
 
 	// Étape 1 : Télécharger la page principale
 	htmlFile := filepath.Join(outputDir, "index.html")
 	if err := DownloadFile(url, htmlFile, rateLimit); err != nil {
-		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
+		return fmt.Errorf("erreur lors du téléchargement de la page principale : %v", err)
 	}
 
 	// Étape 2 : Analyser les ressources (balises a, link, img)
 	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
 	if err != nil {
-		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
+		return fmt.Errorf("erreur lors de l'analyse des ressources : %v", err)
 	}
 
 	// Étape 3 : Télécharger les ressources associées
@@ -255,7 +255,7 @@ func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPath
 	// Étape 4 : Convertir les liens pour la visualisation hors ligne
 	if convertLinks {
 		if err := ConvertLinks(htmlFile, outputDir); err != nil {
-			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
+			return fmt.Errorf("erreur lors de la conversion des liens : %v", err)
 		}
 	}
 
@@ -274,7 +274,7 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 
 	doc, err := html.Parse(file)
 	if err != nil {
-		return nil, fmt.Errorf("Erreur lors de l'analyse du HTML : %v", err)
+		return nil, fmt.Errorf("erreur lors de l'analyse du HTML : %v", err)
 	}
 
 	var resources []string
@@ -319,7 +319,7 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 func ConvertLinks(htmlFile, outputDir string) error {
 	file, err := os.ReadFile(htmlFile)
 	if err != nil {
-		return fmt.Errorf("Erreur lors de la lecture du fichier HTML : %v", err)
+		return fmt.Errorf("erreur lors de la lecture du fichier HTML : %v", err)
 	}
 
 	content := string(file)
@@ -328,7 +328,7 @@ func ConvertLinks(htmlFile, outputDir string) error {
 
 	newFilePath := filepath.Join(outputDir, "converted_index.html")
 	if err := os.WriteFile(newFilePath, []byte(content), 0644); err != nil {
-		return fmt.Errorf("Erreur lors de l'écriture du fichier converti : %v", err)
+		return fmt.Errorf("erreur lors de l'écriture du fichier converti : %v", err)
 	}
 
 	return nil
