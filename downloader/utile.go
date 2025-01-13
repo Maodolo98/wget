@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/html"
 )
 
 // RateLimitedReader pour limiter la vitesse de téléchargement
@@ -199,4 +201,135 @@ func ParseRateLimit(rateLimitStr string) (int64, error) {
 	default:
 		return 0, fmt.Errorf("Unité inconnue: %v", unit)
 	}
+}
+
+
+// Crée un répertoire basé sur le domaine du site web
+func CreateOutputDirectory(url string) (string, error) {
+	// Extraire le domaine
+	domain := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
+	domain = strings.Split(domain, "/")[0] // Garder uniquement le domaine principal
+
+	// Créer le répertoire
+	outputDir, err := ResolvePath(domain)
+	if err != nil {
+		return "", fmt.Errorf("Erreur lors de la résolution du chemin : %v", err)
+	}
+
+	err = os.MkdirAll(outputDir, os.ModePerm)
+	if err != nil {
+		return "", fmt.Errorf("Erreur lors de la création du répertoire : %v", err)
+	}
+
+	return outputDir, nil
+}
+
+// Télécharge un site Web et ses ressources associées
+func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
+	// Créer le répertoire de sortie
+	outputDir, err := CreateOutputDirectory(url)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
+	}
+
+	// Étape 1 : Télécharger la page principale
+	htmlFile := filepath.Join(outputDir, "index.html")
+	if err := DownloadFile(url, htmlFile, rateLimit); err != nil {
+		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
+	}
+
+	// Étape 2 : Analyser les ressources (balises a, link, img)
+	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
+	}
+
+	// Étape 3 : Télécharger les ressources associées
+	for _, resource := range resources {
+		resourcePath := filepath.Join(outputDir, filepath.Base(resource))
+		if err := DownloadFile(resource, resourcePath, rateLimit); err != nil {
+			log.Printf("Échec du téléchargement de la ressource : %s\n", resource)
+		}
+	}
+
+	// Étape 4 : Convertir les liens pour la visualisation hors ligne
+	if convertLinks {
+		if err := ConvertLinks(htmlFile, outputDir); err != nil {
+			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
+		}
+	}
+
+	return nil
+}
+
+
+
+// ParseResources analyse les ressources dans un fichier HTML.
+func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[string]bool) ([]string, error) {
+	file, err := os.Open(htmlFile)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	doc, err := html.Parse(file)
+	if err != nil {
+		return nil, fmt.Errorf("Erreur lors de l'analyse du HTML : %v", err)
+	}
+
+	var resources []string
+	var traverse func(*html.Node)
+	traverse = func(node *html.Node) {
+		if node.Type == html.ElementNode {
+			var attrKey string
+			switch node.Data {
+			case "a", "link":
+				attrKey = "href"
+			case "img", "script":
+				attrKey = "src"
+			}
+
+			if attrKey != "" {
+				for _, attr := range node.Attr {
+					if attr.Key == attrKey {
+						resource := attr.Val
+						// Vérifie les extensions rejetées
+						if ext := filepath.Ext(resource); rejectedExtensions[ext] {
+							continue
+						}
+						// Vérifie les chemins exclus
+						if excludedPaths[resource] {
+							continue
+						}
+						resources = append(resources, resource)
+					}
+				}
+			}
+		}
+
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			traverse(child)
+		}
+	}
+	traverse(doc)
+
+	return resources, nil
+}
+// ConvertLinks convertit les liens dans le fichier HTML pour une visualisation hors ligne.
+func ConvertLinks(htmlFile, outputDir string) error {
+	file, err := os.ReadFile(htmlFile)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de la lecture du fichier HTML : %v", err)
+	}
+
+	content := string(file)
+	// Exemple de modification des liens relatifs
+	content = strings.ReplaceAll(content, "http://", "offline://")
+
+	newFilePath := filepath.Join(outputDir, "converted_index.html")
+	if err := os.WriteFile(newFilePath, []byte(content), 0644); err != nil {
+		return fmt.Errorf("Erreur lors de l'écriture du fichier converti : %v", err)
+	}
+
+	return nil
 }
