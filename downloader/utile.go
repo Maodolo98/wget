@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -224,44 +225,68 @@ func CreateOutputDirectory(url string) (string, error) {
 	return outputDir, nil
 }
 
-// Télécharge un site Web et ses ressources associées
+
+// Fonction pour résoudre les URL relatives
+func resolveRelativeURL(baseURL, resourceURL string) string {
+	// Vérifier si l'URL est absolue (commence par http:// ou https://)
+	if strings.HasPrefix(resourceURL, "http://") || strings.HasPrefix(resourceURL, "https://") {
+		return resourceURL
+	}
+
+	// Si l'URL est relative, la résoudre en utilisant l'URL de base
+	base, err := url.Parse(baseURL)
+	if err != nil {
+		log.Fatalf("Erreur lors de la résolution de l'URL de base : %v", err)
+	}
+
+	relativeURL, err := base.Parse(resourceURL)
+	if err != nil {
+		log.Fatalf("Erreur lors de la résolution de l'URL relative : %v", err)
+	}
+
+	return relativeURL.String()
+}
+
+// Fonction MirrorWebsite modifiée pour utiliser la résolution des URL
 func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
 	// Créer le répertoire de sortie
 	outputDir, err := CreateOutputDirectory(url)
 	if err != nil {
-		return fmt.Errorf("erreur lors de la configuration du répertoire de sortie : %v", err)
+		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
 	}
 
 	// Étape 1 : Télécharger la page principale
 	htmlFile := filepath.Join(outputDir, "index.html")
 	if err := DownloadFile(url, htmlFile, rateLimit); err != nil {
-		return fmt.Errorf("erreur lors du téléchargement de la page principale : %v", err)
+		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
 	}
 
 	// Étape 2 : Analyser les ressources (balises a, link, img)
 	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
 	if err != nil {
-		return fmt.Errorf("erreur lors de l'analyse des ressources : %v", err)
+		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
 	}
 
 	// Étape 3 : Télécharger les ressources associées
 	for _, resource := range resources {
-		resourcePath := filepath.Join(outputDir, filepath.Base(resource))
-		if err := DownloadFile(resource, resourcePath, rateLimit); err != nil {
-			log.Printf("Échec du téléchargement de la ressource : %s\n", resource)
+		// Résoudre les URLs relatives
+		absoluteResourceURL := resolveRelativeURL(url, resource)
+
+		resourcePath := filepath.Join(outputDir, filepath.Base(absoluteResourceURL))
+		if err := DownloadFile(absoluteResourceURL, resourcePath, rateLimit); err != nil {
+			log.Printf("Échec du téléchargement de la ressource : %s\n", absoluteResourceURL)
 		}
 	}
 
 	// Étape 4 : Convertir les liens pour la visualisation hors ligne
 	if convertLinks {
 		if err := ConvertLinks(htmlFile, outputDir); err != nil {
-			return fmt.Errorf("erreur lors de la conversion des liens : %v", err)
+			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
 		}
 	}
 
 	return nil
 }
-
 
 
 // ParseResources analyse les ressources dans un fichier HTML.
