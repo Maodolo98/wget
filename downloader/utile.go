@@ -78,7 +78,6 @@ func DisplayProgressBar(current, total int64) {
 	}
 }
 
-
 // Télécharge un fichier unique
 func DownloadFile(url, filepath string, rateLimit int64) error {
 	startTime := time.Now()
@@ -204,7 +203,6 @@ func ParseRateLimit(rateLimitStr string) (int64, error) {
 	}
 }
 
-
 // Crée un répertoire basé sur le domaine du site web
 func CreateOutputDirectory(url string) (string, error) {
 	// Extraire le domaine
@@ -224,7 +222,6 @@ func CreateOutputDirectory(url string) (string, error) {
 
 	return outputDir, nil
 }
-
 
 // Fonction pour résoudre les URL relatives
 func resolveRelativeURL(baseURL, resourceURL string) string {
@@ -246,39 +243,71 @@ func resolveRelativeURL(baseURL, resourceURL string) string {
 
 	return relativeURL.String()
 }
-
-// Fonction MirrorWebsite modifiée pour utiliser la résolution des URL
-func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
+func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
 	// Créer le répertoire de sortie
-	outputDir, err := CreateOutputDirectory(url)
+	outputDir, err := CreateOutputDirectory(urll)
 	if err != nil {
 		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
 	}
 
-	// Étape 1 : Télécharger la page principale
+	// Télécharger la page principale
 	htmlFile := filepath.Join(outputDir, "index.html")
-	if err := DownloadFile(url, htmlFile, rateLimit); err != nil {
+	if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
 		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
 	}
 
-	// Étape 2 : Analyser les ressources (balises a, link, img)
+	// Analyser les ressources
 	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
 	if err != nil {
 		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
 	}
 
-	// Étape 3 : Télécharger les ressources associées
-	for _, resource := range resources {
-		// Résoudre les URLs relatives
-		absoluteResourceURL := resolveRelativeURL(url, resource)
-
-		resourcePath := filepath.Join(outputDir, filepath.Base(absoluteResourceURL))
-		if err := DownloadFile(absoluteResourceURL, resourcePath, rateLimit); err != nil {
-			log.Printf("Échec du téléchargement de la ressource : %s\n", absoluteResourceURL)
-		}
+	// Résoudre l'URL de base
+	baseURL, err := url.Parse(urll)
+	if err != nil {
+		return fmt.Errorf("URL de base invalide : %v", err)
 	}
 
-	// Étape 4 : Convertir les liens pour la visualisation hors ligne
+	// Télécharger les ressources en parallèle
+	var wg sync.WaitGroup
+	for _, resource := range resources {
+		// Vérification de l'exclusion avant de télécharger
+		if isExcluded(resource, excludedPaths) {
+			log.Printf("Ressource exclue : %s\n", resource)
+			continue // Passer à la ressource suivante sans la télécharger
+		}
+
+		wg.Add(1)
+		go func(resource string) {
+			defer wg.Done()
+
+			// Résoudre les URLs relatives
+			resourceURL, err := baseURL.Parse(resource)
+			if err != nil {
+				log.Printf("Lien invalide : %s\n", resource)
+				return
+			}
+
+			// Créer le chemin de la ressource
+			subDir := "others"
+			ext := strings.ToLower(filepath.Ext(resource))
+			if ext == ".css" {
+				subDir = "css"
+			} else if ext == ".jpg" || ext == ".png" || ext == ".gif" {
+				subDir = "img"
+			}
+			resourcePath := filepath.Join(outputDir, subDir, filepath.Base(resource))
+			os.MkdirAll(filepath.Dir(resourcePath), os.ModePerm)
+
+			// Télécharger la ressource
+			if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
+				log.Printf("Erreur lors du téléchargement de la ressource : %s\n", resource)
+			}
+		}(resource)
+	}
+	wg.Wait()
+
+	// Convertir les liens
 	if convertLinks {
 		if err := ConvertLinks(htmlFile, outputDir); err != nil {
 			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
@@ -288,6 +317,15 @@ func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPath
 	return nil
 }
 
+func isExcluded(resource string, excludedPaths map[string]bool) bool {
+	// Si la ressource est un chemin absolu ou relatif
+	for path := range excludedPaths {
+		if strings.Contains(resource, path) {
+			return true
+		}
+	}
+	return false
+}
 
 // ParseResources analyse les ressources dans un fichier HTML.
 func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[string]bool) ([]string, error) {
@@ -318,11 +356,9 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 				for _, attr := range node.Attr {
 					if attr.Key == attrKey {
 						resource := attr.Val
-						// Vérifie les extensions rejetées
 						if ext := filepath.Ext(resource); rejectedExtensions[ext] {
 							continue
 						}
-						// Vérifie les chemins exclus
 						if excludedPaths[resource] {
 							continue
 						}
@@ -340,6 +376,7 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 
 	return resources, nil
 }
+
 // ConvertLinks convertit les liens dans le fichier HTML pour une visualisation hors ligne.
 func ConvertLinks(htmlFile, outputDir string) error {
 	file, err := os.ReadFile(htmlFile)
@@ -358,3 +395,44 @@ func ConvertLinks(htmlFile, outputDir string) error {
 
 	return nil
 }
+
+// // Fonction MirrorWebsite modifiée pour utiliser la résolution des URL
+// func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
+// 	// Créer le répertoire de sortie
+// 	outputDir, err := CreateOutputDirectory(url)
+// 	if err != nil {
+// 		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
+// 	}
+
+// 	// Étape 1 : Télécharger la page principale
+// 	htmlFile := filepath.Join(outputDir, "index.html")
+// 	if err := DownloadFile(url, htmlFile, rateLimit); err != nil {
+// 		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
+// 	}
+
+// 	// Étape 2 : Analyser les ressources (balises a, link, img)
+// 	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
+// 	if err != nil {
+// 		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
+// 	}
+
+// 	// Étape 3 : Télécharger les ressources associées
+// 	for _, resource := range resources {
+// 		// Résoudre les URLs relatives
+// 		absoluteResourceURL := resolveRelativeURL(url, resource)
+
+// 		resourcePath := filepath.Join(outputDir, filepath.Base(absoluteResourceURL))
+// 		if err := DownloadFile(absoluteResourceURL, resourcePath, rateLimit); err != nil {
+// 			log.Printf("Échec du téléchargement de la ressource : %s\n", absoluteResourceURL)
+// 		}
+// 	}
+
+// 	// Étape 4 : Convertir les liens pour la visualisation hors ligne
+// 	if convertLinks {
+// 		if err := ConvertLinks(htmlFile, outputDir); err != nil {
+// 			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
+// 		}
+// 	}
+
+// 	return nil
+// }
