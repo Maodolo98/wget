@@ -35,8 +35,8 @@ func main() {
 		if err != nil {
 			log.Fatalf("Erreur lors de la création du fichier journal : %v", err)
 		}
-		defer logFile.Close()
 		log.SetOutput(logFile)
+		defer logFile.Close()
 		fmt.Println("La sortie sera écrite dans 'wget-log'.")
 	}
 

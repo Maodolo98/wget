@@ -53,6 +53,11 @@ func ResolvePath(path string) (string, error) {
 }
 
 func DisplayProgressBar(current, total int64, speed float64, timeRemaining time.Duration) {
+
+	if IsBackgroundMode{
+		return
+	}
+
 	width := 40 // Largeur de la barre de progression
 	var percentage float64
 	if total > 0 {
@@ -95,7 +100,8 @@ func DisplayProgressBar(current, total int64, speed float64, timeRemaining time.
 
 func DownloadFile(url, filepath string, rateLimit int64) error {
 	startTime := time.Now()
-	fmt.Printf("Début à %s\n", startTime.Format("2006-01-02 15:04:05"))
+	log.SetFlags(0)
+	log.Printf("Début à %s\n", startTime.Format("2006-01-02 15:04:05"))
 
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
@@ -110,15 +116,14 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	defer resp.Body.Close()
 
 	
-	fmt.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
+	log.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("erreur : statut HTTP %d", resp.StatusCode)
 	}
-	fmt.Printf("Téléchargement de %s\n", url)
-	fmt.Printf("Fichier sauvegardé sous %s\n", filepath)
+	log.Printf("Fichier sauvegardé sous %s\n", filepath)
 	contentLength := resp.ContentLength
-	fmt.Printf("Taille du contenu : %d [~%.2fMB]\n", contentLength, float64(contentLength)/1024/1024)
+	log.Printf("Taille du contenu : %d [~%.2fMB]\n", contentLength, float64(contentLength)/1024/1024)
 
 	out, err := os.Create(filepath)
 	if err != nil {
@@ -136,7 +141,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	buf := make([]byte, 32*1024)
 	lastUpdate := time.Now()
 	var lastTotalRead int64
-	updateInterval := time.Millisecond * 50 // Mise à jour plus fréquente pour un affichage fluide
+	updateInterval := time.Millisecond * 100 // Mise à jour plus fréquente pour un affichage fluide
 
 	for {
 		n, err := reader.Read(buf)
@@ -177,9 +182,11 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 
 	// Afficher une dernière fois la barre de progression à 100%
 	DisplayProgressBar(totalRead, contentLength, 0, 0)
+	fmt.Println();
 
-	fmt.Printf("\nTerminé à %s\n", time.Now().Format("2006-01-02 15:04:05"))
-	fmt.Printf("Durée totale: %v\n", time.Since(startTime).Round(time.Second))
+	log.Printf("Téléchargé [%s]\n", url)
+	log.Printf("Terminé à %s\n", time.Now().Format("2006-01-02 15:04:05"))
+	log.Printf("Durée totale: %v\n", time.Since(startTime).Round(time.Second))
 	return nil
 }
 
@@ -205,22 +212,18 @@ func ReadUrlsFromFile(filename string) ([]string, error) {
 // Télécharge plusieurs fichiers de manière asynchrone
 func DownloadFilesAsync(urls []string, outputDir string, rateLimit int64) {
 	var wg sync.WaitGroup
-
 	for _, url := range urls {
 		wg.Add(1)
 		go func(url string) {
 			defer wg.Done()
-
 			filename := filepath.Base(url)
 			filepath := filepath.Join(outputDir, filename)
-
 			err := DownloadFile(url, filepath, rateLimit)
 			if err != nil {
 				log.Printf("Échec du téléchargement pour %s : %v\n", url, err)
 			}
 		}(url)
 	}
-
 	wg.Wait()
 	fmt.Println("Tous les téléchargements sont terminés.")
 }
