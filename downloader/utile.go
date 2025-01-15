@@ -51,34 +51,48 @@ func ResolvePath(path string) (string, error) {
 	}
 	return filepath.Abs(path)
 }
-func DisplayProgressBar(current, total int64) {
-	if IsBackgroundMode {
-		return // Pas de barre de progression en mode arrière-plan
+
+func DisplayProgressBar(current, total int64, speed float64, timeRemaining time.Duration) {
+	width := 40 // Largeur de la barre de progression
+	var percentage float64
+	if total > 0 {
+		percentage = float64(current) / float64(total) * 100
 	}
 
-	if total <= 0 {
-		fmt.Printf("\rTéléchargé : %d octets", current)
-		return
+	// Calcul du nombre de caractères remplis
+	completed := int(float64(width) * float64(current) / float64(total))
+	if completed > width {
+		completed = width
 	}
 
-	if current < 0 {
-		current = 0
+	// Construction de la barre de progression
+	bar := strings.Builder{}
+	bar.WriteString("[")
+	for i := 0; i < width; i++ {
+		if i < completed {
+			bar.WriteString("█")
+		} else if i == completed {
+			bar.WriteString("")
+		} else {
+			bar.WriteString(" ")
+		}
 	}
-	if current > total {
-		current = total
-	}
+	bar.WriteString("]")
 
-	percent := float64(current) / float64(total) * 100
-	barLength := 50
-	progress := int(percent / (100 / float64(barLength)))
-	fmt.Printf("\r[%s%s] %.2f%%", strings.Repeat("█", progress), strings.Repeat(" ", barLength-progress), percent)
+	// Effacer la ligne précédente
+	fmt.Printf("\033[2K\r")
 
-	if current == total {
-		fmt.Println("\nTéléchargement terminé.")
-	}
+	// Afficher la barre et les statistiques
+	fmt.Printf("%s %.1f%% | %.2f MB/s | Temps restant: %v | %.2f/%.2f MB",
+		bar.String(),
+		percentage,
+		speed,
+		timeRemaining.Round(time.Second),
+		float64(current)/1024/1024,
+		float64(total)/1024/1024,
+	)
 }
 
-// Télécharge un fichier unique
 func DownloadFile(url, filepath string, rateLimit int64) error {
 	startTime := time.Now()
 	fmt.Printf("Début à %s\n", startTime.Format("2006-01-02 15:04:05"))
@@ -95,25 +109,17 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	}
 	defer resp.Body.Close()
 
-	// Ajouter un log pour indiquer que la réponse est reçue avec le statut
-	fmt.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
-
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("erreur : statut HTTP %d", resp.StatusCode)
 	}
 
-	fmt.Printf("Téléchargement de %s\n", url)
-	fmt.Printf("Fichier sauvegardé sous %s\n", filepath)
-	contentLength := resp.ContentLength
-	fmt.Printf("Taille du contenu : %d [~%.2fMB]\n", contentLength, float64(contentLength)/1024/1024)
-
 	out, err := os.Create(filepath)
-
 	if err != nil {
 		return fmt.Errorf("erreur lors de la création du fichier : %v", err)
 	}
 	defer out.Close()
 
+	contentLength := resp.ContentLength
 	reader := resp.Body
 	if rateLimit > 0 {
 		reader = &RateLimitedReader{reader: resp.Body, limit: rateLimit}
@@ -121,6 +127,10 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 
 	var totalRead int64
 	buf := make([]byte, 32*1024)
+	lastUpdate := time.Now()
+	var lastTotalRead int64
+	updateInterval := time.Millisecond * 50 // Mise à jour plus fréquente pour un affichage fluide
+
 	for {
 		n, err := reader.Read(buf)
 		if n > 0 {
@@ -128,7 +138,27 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 				return fmt.Errorf("erreur lors de l'écriture dans le fichier : %v", err)
 			}
 			totalRead += int64(n)
-			DisplayProgressBar(totalRead, contentLength)
+
+			// Mise à jour des statistiques
+			now := time.Now()
+			if now.Sub(lastUpdate) >= updateInterval {
+				// Calcul de la vitesse en MB/s
+				duration := now.Sub(lastUpdate).Seconds()
+				bytesPerSecond := float64(totalRead-lastTotalRead) / duration
+				speedMBps := bytesPerSecond / 1024 / 1024
+
+				// Calcul du temps restant
+				var remainingTime time.Duration
+				if contentLength > 0 {
+					remainingBytes := contentLength - totalRead
+					remainingTime = time.Duration(float64(remainingBytes) / bytesPerSecond) * time.Second
+				}
+
+				DisplayProgressBar(totalRead, contentLength, speedMBps, remainingTime)
+
+				lastUpdate = now
+				lastTotalRead = totalRead
+			}
 		}
 		if err == io.EOF {
 			break
@@ -138,7 +168,11 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 		}
 	}
 
-	fmt.Printf("Terminé à %s\n", time.Now().Format("2006-01-02 15:04:05"))
+	// Afficher une dernière fois la barre de progression à 100%
+	DisplayProgressBar(totalRead, contentLength, 0, 0)
+
+	fmt.Printf("\nTerminé à %s\n", time.Now().Format("2006-01-02 15:04:05"))
+	fmt.Printf("Durée totale: %v\n", time.Since(startTime).Round(time.Second))
 	return nil
 }
 
@@ -396,43 +430,3 @@ func ConvertLinks(htmlFile, outputDir string) error {
 	return nil
 }
 
-// // Fonction MirrorWebsite modifiée pour utiliser la résolution des URL
-// func MirrorWebsite(url string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
-// 	// Créer le répertoire de sortie
-// 	outputDir, err := CreateOutputDirectory(url)
-// 	if err != nil {
-// 		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
-// 	}
-
-// 	// Étape 1 : Télécharger la page principale
-// 	htmlFile := filepath.Join(outputDir, "index.html")
-// 	if err := DownloadFile(url, htmlFile, rateLimit); err != nil {
-// 		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
-// 	}
-
-// 	// Étape 2 : Analyser les ressources (balises a, link, img)
-// 	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
-// 	if err != nil {
-// 		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
-// 	}
-
-// 	// Étape 3 : Télécharger les ressources associées
-// 	for _, resource := range resources {
-// 		// Résoudre les URLs relatives
-// 		absoluteResourceURL := resolveRelativeURL(url, resource)
-
-// 		resourcePath := filepath.Join(outputDir, filepath.Base(absoluteResourceURL))
-// 		if err := DownloadFile(absoluteResourceURL, resourcePath, rateLimit); err != nil {
-// 			log.Printf("Échec du téléchargement de la ressource : %s\n", absoluteResourceURL)
-// 		}
-// 	}
-
-// 	// Étape 4 : Convertir les liens pour la visualisation hors ligne
-// 	if convertLinks {
-// 		if err := ConvertLinks(htmlFile, outputDir); err != nil {
-// 			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
-// 		}
-// 	}
-
-// 	return nil
-// }
