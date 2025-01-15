@@ -109,9 +109,16 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	}
 	defer resp.Body.Close()
 
+	
+	fmt.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
+
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("erreur : statut HTTP %d", resp.StatusCode)
 	}
+	fmt.Printf("Téléchargement de %s\n", url)
+	fmt.Printf("Fichier sauvegardé sous %s\n", filepath)
+	contentLength := resp.ContentLength
+	fmt.Printf("Taille du contenu : %d [~%.2fMB]\n", contentLength, float64(contentLength)/1024/1024)
 
 	out, err := os.Create(filepath)
 	if err != nil {
@@ -119,7 +126,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	}
 	defer out.Close()
 
-	contentLength := resp.ContentLength
+	contentLength = resp.ContentLength
 	reader := resp.Body
 	if rateLimit > 0 {
 		reader = &RateLimitedReader{reader: resp.Body, limit: rateLimit}
