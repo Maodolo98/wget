@@ -81,7 +81,7 @@ func DisplayProgressBar(current, total int64) {
 // Télécharge un fichier unique
 func DownloadFile(url, filepath string, rateLimit int64) error {
 	startTime := time.Now()
-	log.Printf("Début à %s\n", startTime.Format("2006-01-02 15:04:05"))
+	fmt.Printf("Début à %s\n", startTime.Format("2006-01-02 15:04:05"))
 
 	req, err := http.NewRequest("GET", url, nil)
 	if err != nil {
@@ -96,16 +96,16 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	defer resp.Body.Close()
 
 	// Ajouter un log pour indiquer que la réponse est reçue avec le statut
-	log.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
+	fmt.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
 
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("erreur : statut HTTP %d", resp.StatusCode)
 	}
 
-	log.Printf("Téléchargement de %s\n", url)
-	log.Printf("Fichier sauvegardé sous %s\n", filepath)
+	fmt.Printf("Téléchargement de %s\n", url)
+	fmt.Printf("Fichier sauvegardé sous %s\n", filepath)
 	contentLength := resp.ContentLength
-	log.Printf("Taille du contenu : %d [~%.2fMB]\n", contentLength, float64(contentLength)/1024/1024)
+	fmt.Printf("Taille du contenu : %d [~%.2fMB]\n", contentLength, float64(contentLength)/1024/1024)
 
 	out, err := os.Create(filepath)
 
@@ -138,8 +138,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 		}
 	}
 
-	fmt.Println("\nTéléchargement terminé.")
-	log.Printf("Terminé à %s\n", time.Now().Format("2006-01-02 15:04:05"))
+	fmt.Printf("Terminé à %s\n", time.Now().Format("2006-01-02 15:04:05"))
 	return nil
 }
 
@@ -224,42 +223,43 @@ func CreateOutputDirectory(url string) (string, error) {
 }
 
 // Fonction pour résoudre les URL relatives
-func resolveRelativeURL(baseURL, resourceURL string) string {
-	// Vérifier si l'URL est absolue (commence par http:// ou https://)
-	if strings.HasPrefix(resourceURL, "http://") || strings.HasPrefix(resourceURL, "https://") {
-		return resourceURL
-	}
+// func resolveRelativeURL(baseURL, resourceURL string) string {
+// 	// Vérifier si l'URL est absolue (commence par http:// ou https://)
+// 	if strings.HasPrefix(resourceURL, "http://") || strings.HasPrefix(resourceURL, "https://") {
+// 		return resourceURL
+// 	}
 
-	// Si l'URL est relative, la résoudre en utilisant l'URL de base
-	base, err := url.Parse(baseURL)
-	if err != nil {
-		log.Fatalf("Erreur lors de la résolution de l'URL de base : %v", err)
-	}
+// 	// Si l'URL est relative, la résoudre en utilisant l'URL de base
+// 	base, err := url.Parse(baseURL)
+// 	if err != nil {
+// 		log.Fatalf("Erreur lors de la résolution de l'URL de base : %v", err)
+// 	}
 
-	relativeURL, err := base.Parse(resourceURL)
-	if err != nil {
-		log.Fatalf("Erreur lors de la résolution de l'URL relative : %v", err)
-	}
+// 	relativeURL, err := base.Parse(resourceURL)
+// 	if err != nil {
+// 		log.Fatalf("Erreur lors de la résolution de l'URL relative : %v", err)
+// 	}
 
-	return relativeURL.String()
-}
+// 	return relativeURL.String()
+// }
+
 func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
 	// Créer le répertoire de sortie
 	outputDir, err := CreateOutputDirectory(urll)
 	if err != nil {
-		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
+		return fmt.Errorf("erreur lors de la configuration du répertoire de sortie : %v", err)
 	}
 
 	// Télécharger la page principale
 	htmlFile := filepath.Join(outputDir, "index.html")
 	if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
-		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
+		return fmt.Errorf("erreur lors du téléchargement de la page principale : %v", err)
 	}
 
 	// Analyser les ressources
 	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
 	if err != nil {
-		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
+		return fmt.Errorf("erreur lors de l'analyse des ressources : %v", err)
 	}
 
 	// Résoudre l'URL de base
@@ -301,7 +301,7 @@ func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPat
 
 			// Télécharger la ressource
 			if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
-				log.Printf("Erreur lors du téléchargement de la ressource : %s\n", resource)
+				log.Printf("erreur lors du téléchargement de la ressource : %s\n", resource)
 			}
 		}(resource)
 	}
@@ -310,7 +310,7 @@ func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPat
 	// Convertir les liens
 	if convertLinks {
 		if err := ConvertLinks(htmlFile, outputDir); err != nil {
-			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
+			return fmt.Errorf("erreur lors de la conversion des liens : %v", err)
 		}
 	}
 
