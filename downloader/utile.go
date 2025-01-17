@@ -288,77 +288,78 @@ func CreateOutputDirectory(url string) (string, error) {
 // }
 
 func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
-	// Créer le répertoire de sortie
-	outputDir, err := CreateOutputDirectory(urll)
-	if err != nil {
-		return fmt.Errorf("erreur lors de la configuration du répertoire de sortie : %v", err)
-	}
+    // Créer le répertoire de sortie
+    outputDir, err := CreateOutputDirectory(urll)
+    if err != nil {
+        return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
+    }
 
-	// Télécharger la page principale
-	htmlFile := filepath.Join(outputDir, "index.html")
-	if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
-		return fmt.Errorf("erreur lors du téléchargement de la page principale : %v", err)
-	}
+    // Télécharger la page principale
+    htmlFile := filepath.Join(outputDir, "index.html")
+    if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
+        return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
+    }
 
-	// Analyser les ressources
-	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
-	if err != nil {
-		return fmt.Errorf("erreur lors de l'analyse des ressources : %v", err)
-	}
+    // Analyser les ressources
+    resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
+    if err != nil {
+        return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
+    }
 
-	// Résoudre l'URL de base
-	baseURL, err := url.Parse(urll)
-	if err != nil {
-		return fmt.Errorf("URL de base invalide : %v", err)
-	}
+    // Résoudre l'URL de base
+    baseURL, err := url.Parse(urll)
+    if err != nil {
+        return fmt.Errorf("URL de base invalide : %v", err)
+    }
 
-	// Télécharger les ressources en parallèle
-	var wg sync.WaitGroup
-	for _, resource := range resources {
-		// Vérification de l'exclusion avant de télécharger
-		if isExcluded(resource, excludedPaths) {
-			log.Printf("Ressource exclue : %s\n", resource)
-			continue // Passer à la ressource suivante sans la télécharger
-		}
+    // Télécharger les ressources en parallèle
+    var wg sync.WaitGroup
+    for _, resource := range resources {
+        if isExcluded(resource, excludedPaths) {
+            log.Printf("Ressource exclue : %s\n", resource)
+            continue
+        }
 
-		wg.Add(1)
-		go func(resource string) {
-			defer wg.Done()
+        wg.Add(1)
+        go func(resource string) {
+            defer wg.Done()
 
-			// Résoudre les URLs relatives
-			resourceURL, err := baseURL.Parse(resource)
-			if err != nil {
-				log.Printf("Lien invalide : %s\n", resource)
-				return
-			}
+            // Résoudre les URLs relatives
+            resourceURL, err := baseURL.Parse(resource)
+            if err != nil {
+                log.Printf("Lien invalide : %s\n", resource)
+                return
+            }
 
-			// Créer le chemin de la ressource
-			subDir := "others"
-			ext := strings.ToLower(filepath.Ext(resource))
-			if ext == ".css" {
-				subDir = "css"
-			} else if ext == ".jpg" || ext == ".png" || ext == ".gif" {
-				subDir = "img"
-			}
-			resourcePath := filepath.Join(outputDir, subDir, filepath.Base(resource))
-			os.MkdirAll(filepath.Dir(resourcePath), os.ModePerm)
+            // Déterminer le chemin de destination
+            var resourcePath string
+            if strings.Contains(resource, "/") || strings.Contains(resource, "\\") {
+                // Si la ressource contient un chemin avec un sous-dossier
+                resourcePath = filepath.Join(outputDir, resource)
+            } else {
+                // Sinon, placer dans le répertoire racine
+                resourcePath = filepath.Join(outputDir, filepath.Base(resource))
+            }
 
-			// Télécharger la ressource
-			if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
-				log.Printf("erreur lors du téléchargement de la ressource : %s\n", resource)
-			}
-		}(resource)
-	}
-	wg.Wait()
+            // Créer les répertoires nécessaires
+            os.MkdirAll(filepath.Dir(resourcePath), os.ModePerm)
 
-	// Convertir les liens
-	if convertLinks {
-		if err := ConvertLinks(htmlFile, outputDir); err != nil {
-			return fmt.Errorf("erreur lors de la conversion des liens : %v", err)
-		}
-	}
+            // Télécharger la ressource
+            if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
+                log.Printf("Erreur lors du téléchargement de la ressource : %s\n", resource)
+            }
+        }(resource)
+    }
+    wg.Wait()
 
-	return nil
+    // Convertir les liens
+    if convertLinks {
+        if err := ConvertLinks(htmlFile, outputDir); err != nil {
+            return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
+        }
+    }
+
+    return nil
 }
 
 func isExcluded(resource string, excludedPaths map[string]bool) bool {
