@@ -17,7 +17,7 @@ func main() {
 	rateLimitFlag := flag.String("rate-limit", "", "Limite de vitesse de téléchargement (ex: 200k, 2M)")
 	inputFlag := flag.String("i", "", "Fichier d'URL à télécharger")
 	backgroundFlag := flag.Bool("B", false, "Mode arrière-plan (sans sortie visible)")
-	rejectFlag := flag.String("R", "", "Extensions de fichier à rejeter (ex: jpg,png)")
+	rejectFlag := flag.String("reject", "", "Extensions de fichier à rejeter (ex: jpg,png)")
 	excludeFlag := flag.String("X", "", "Chemins à exclure (ex: /css,/assets)")
 	convertLinksFlag := flag.Bool("convert-links", false, "Convertir les liens pour une visualisation hors ligne")
 	mirrorFlag := flag.Bool("mirror", false, "Mettre en miroir un site web")
@@ -59,7 +59,11 @@ func main() {
 	rejectedExtensions := map[string]bool{}
 	if *rejectFlag != "" {
 		for _, ext := range strings.Split(*rejectFlag, ",") {
-			rejectedExtensions[strings.ToLower(strings.TrimSpace(ext))] = true
+			ext = strings.ToLower(strings.TrimSpace(ext))
+			if !strings.HasPrefix(ext, ".") {
+				ext = "." + ext // Ajout automatique du point si absent
+			}
+			rejectedExtensions[ext] = true
 		}
 	}
 
