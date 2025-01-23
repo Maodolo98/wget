@@ -359,13 +359,34 @@ func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPat
 		}
 	}
 
-	err = CorrectLinks(htmlFile, outputDir)
-	if err != nil {
-		return fmt.Errorf("css files won't be uploaded!")
+	// Traiter le fichier index.html pour supprimer les barres obliques initiales dans les URLs
+	if err := ProcessIndexHTML(htmlFile); err != nil {
+		return fmt.Errorf("Erreur lors du traitement de index.html : %v", err)
 	}
 
 	return nil
 }
+
+func ProcessIndexHTML(filePath string) error {
+	// Lire le contenu du fichier HTML
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de la lecture de index.html : %v", err)
+	}
+
+	// Modifier les URL contenant des barres obliques initiales
+	htmlContent := string(content)
+	re := regexp.MustCompile(`url\(\s*['"]?/(.*?)['"]?\s*\)`)
+	updatedContent := re.ReplaceAllString(htmlContent, `url('$1')`)
+
+	// Écrire les modifications dans le fichier
+	if err := os.WriteFile(filePath, []byte(updatedContent), 0644); err != nil {
+		return fmt.Errorf("Erreur lors de l'écriture de index.html : %v", err)
+	}
+
+	return nil
+}
+
 
 func isExcluded(resource string, excludedPaths map[string]bool) bool {
 	// Si la ressource est un chemin absolu ou relatif
@@ -400,24 +421,38 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 				attrKey = "href"
 			case "img", "script":
 				attrKey = "src"
+			case "style":
+				// Extraire les URLs des propriétés CSS intégrées
+				if node.FirstChild != nil {
+					cssContent := node.FirstChild.Data
+					extractedUrls := extractUrlsFromCss(cssContent, rejectedExtensions, excludedPaths)
+					resources = append(resources, extractedUrls...)
+				}
 			}
 
 			if attrKey != "" {
 				for _, attr := range node.Attr {
 					if attr.Key == attrKey {
-						resource := attr.Val
-						if ext := filepath.Ext(resource); rejectedExtensions[ext] {
-							continue
+						// Traiter les fichiers CSS externes
+						if node.Data == "link" && attr.Key == "rel" && attr.Val == "stylesheet" {
+							resources = append(resources, attr.Val)
+						} else {
+							resource := attr.Val
+							// Vérifier les extensions et exclusions
+							if ext := filepath.Ext(resource); rejectedExtensions[ext] {
+								continue
+							}
+							if excludedPaths[resource] {
+								continue
+							}
+							resources = append(resources, resource)
 						}
-						if excludedPaths[resource] {
-							continue
-						}
-						resources = append(resources, resource)
 					}
 				}
 			}
 		}
 
+		// Parcourir les enfants récursivement
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
 			traverse(child)
 		}
@@ -425,6 +460,30 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 	traverse(doc)
 
 	return resources, nil
+}
+
+// Fonction pour extraire les URLs des styles CSS
+func extractUrlsFromCss(cssContent string, rejectedExtensions, excludedPaths map[string]bool) []string {
+	var resources []string
+	// Regex pour trouver les URLs dans les propriétés CSS
+	re := regexp.MustCompile(`url\(['"]?(.*?)['"]?\)`)
+	matches := re.FindAllStringSubmatch(cssContent, -1)
+
+	for _, match := range matches {
+		if len(match) > 1 {
+			resource := match[1]
+			// Vérifier les extensions et exclusions
+			if ext := filepath.Ext(resource); rejectedExtensions[ext] {
+				continue
+			}
+			if excludedPaths[resource] {
+				continue
+			}
+			resources = append(resources, resource)
+		}
+	}
+
+	return resources
 }
 
 // ConvertLinks convertit les liens dans le fichier HTML pour une visualisation hors ligne.
