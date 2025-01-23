@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -288,79 +289,105 @@ func CreateOutputDirectory(url string) (string, error) {
 // }
 
 func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
-    // Créer le répertoire de sortie
-    outputDir, err := CreateOutputDirectory(urll)
-    if err != nil {
-        return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
-    }
+	// Créer le répertoire de sortie
+	outputDir, err := CreateOutputDirectory(urll)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
+	}
 
-    // Télécharger la page principale
-    htmlFile := filepath.Join(outputDir, "index.html")
-    if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
-        return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
-    }
+	// Télécharger la page principale
+	htmlFile := filepath.Join(outputDir, "index.html")
+	if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
+		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
+	}
 
-    // Analyser les ressources
-    resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
-    if err != nil {
-        return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
-    }
+	// Analyser les ressources
+	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
+	}
 
-    // Résoudre l'URL de base
-    baseURL, err := url.Parse(urll)
-    if err != nil {
-        return fmt.Errorf("URL de base invalide : %v", err)
-    }
+	// Résoudre l'URL de base
+	baseURL, err := url.Parse(urll)
+	if err != nil {
+		return fmt.Errorf("URL de base invalide : %v", err)
+	}
 
-    // Télécharger les ressources en parallèle
-    var wg sync.WaitGroup
-    for _, resource := range resources {
-        if isExcluded(resource, excludedPaths) {
-            log.Printf("Ressource exclue : %s\n", resource)
-            continue
-        }
+	// Télécharger les ressources en parallèle
+	var wg sync.WaitGroup
+	for _, resource := range resources {
+		if isExcluded(resource, excludedPaths) {
+			log.Printf("Ressource exclue : %s\n", resource)
+			continue
+		}
 
-        wg.Add(1)
-        go func(resource string) {
-            defer wg.Done()
+		wg.Add(1)
+		go func(resource string) {
+			defer wg.Done()
 
-            // Résoudre les URLs relatives
-            resourceURL, err := baseURL.Parse(resource)
-            if err != nil {
-                log.Printf("Lien invalide : %s\n", resource)
-                return
-            }
+			// Résoudre les URLs relatives
+			resourceURL, err := baseURL.Parse(resource)
+			if err != nil {
+				log.Printf("Lien invalide : %s\n", resource)
+				return
+			}
 
-            // Déterminer le chemin de destination
-            var resourcePath string
-            if strings.Contains(resource, "/") || strings.Contains(resource, "\\") {
-                // Si la ressource contient un chemin avec un sous-dossier
-                resourcePath = filepath.Join(outputDir, resource)
-            } else {
-                // Sinon, placer dans le répertoire racine
-                resourcePath = filepath.Join(outputDir, filepath.Base(resource))
-            }
+			// Déterminer le chemin de destination
+			var resourcePath string
+			if strings.Contains(resource, "/") || strings.Contains(resource, "\\") {
+				// Si la ressource contient un chemin avec un sous-dossier
+				resourcePath = filepath.Join(outputDir, resource)
+			} else {
+				// Sinon, placer dans le répertoire racine
+				resourcePath = filepath.Join(outputDir, filepath.Base(resource))
+			}
 
-            // Créer les répertoires nécessaires
-            os.MkdirAll(filepath.Dir(resourcePath), os.ModePerm)
+			// Créer les répertoires nécessaires
+			os.MkdirAll(filepath.Dir(resourcePath), os.ModePerm)
 
-            // Télécharger la ressource
-            if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
-                log.Printf("Erreur lors du téléchargement de la ressource : %s\n", resource)
-            }
-        }(resource)
-    }
-    wg.Wait()
+			// Télécharger la ressource
+			if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
+				log.Printf("Erreur lors du téléchargement de la ressource : %s\n", resource)
+			}
+		}(resource)
+	}
+	wg.Wait()
 
-    // Convertir les liens
-    if convertLinks {
-        if err := ConvertLinks(htmlFile, outputDir); err != nil {
-            return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
-        }
-    }
+	// Convertir les liens
+	if convertLinks {
+		if err := ConvertLinks(htmlFile, outputDir); err != nil {
+			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
+		}
+	}
 
-    return nil
+	// Traiter le fichier index.html pour supprimer les barres obliques initiales dans les URLs
+	if err := ProcessIndexHTML(htmlFile); err != nil {
+		return fmt.Errorf("Erreur lors du traitement de index.html : %v", err)
+	}
+
+	return nil
 }
+
+func ProcessIndexHTML(filePath string) error {
+	// Lire le contenu du fichier HTML
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de la lecture de index.html : %v", err)
+	}
+
+	// Modifier les URL contenant des barres obliques initiales
+	htmlContent := string(content)
+	re := regexp.MustCompile(`url\(\s*['"]?/(.*?)['"]?\s*\)`)
+	updatedContent := re.ReplaceAllString(htmlContent, `url('$1')`)
+
+	// Écrire les modifications dans le fichier
+	if err := os.WriteFile(filePath, []byte(updatedContent), 0644); err != nil {
+		return fmt.Errorf("Erreur lors de l'écriture de index.html : %v", err)
+	}
+
+	return nil
+}
+
 
 func isExcluded(resource string, excludedPaths map[string]bool) bool {
 	// Si la ressource est un chemin absolu ou relatif
@@ -395,24 +422,38 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 				attrKey = "href"
 			case "img", "script":
 				attrKey = "src"
+			case "style":
+				// Extraire les URLs des propriétés CSS intégrées
+				if node.FirstChild != nil {
+					cssContent := node.FirstChild.Data
+					extractedUrls := extractUrlsFromCss(cssContent, rejectedExtensions, excludedPaths)
+					resources = append(resources, extractedUrls...)
+				}
 			}
 
 			if attrKey != "" {
 				for _, attr := range node.Attr {
 					if attr.Key == attrKey {
-						resource := attr.Val
-						if ext := filepath.Ext(resource); rejectedExtensions[ext] {
-							continue
+						// Traiter les fichiers CSS externes
+						if node.Data == "link" && attr.Key == "rel" && attr.Val == "stylesheet" {
+							resources = append(resources, attr.Val)
+						} else {
+							resource := attr.Val
+							// Vérifier les extensions et exclusions
+							if ext := filepath.Ext(resource); rejectedExtensions[ext] {
+								continue
+							}
+							if excludedPaths[resource] {
+								continue
+							}
+							resources = append(resources, resource)
 						}
-						if excludedPaths[resource] {
-							continue
-						}
-						resources = append(resources, resource)
 					}
 				}
 			}
 		}
 
+		// Parcourir les enfants récursivement
 		for child := node.FirstChild; child != nil; child = child.NextSibling {
 			traverse(child)
 		}
@@ -420,6 +461,30 @@ func ParseResources(htmlFile string, rejectedExtensions, excludedPaths map[strin
 	traverse(doc)
 
 	return resources, nil
+}
+
+// Fonction pour extraire les URLs des styles CSS
+func extractUrlsFromCss(cssContent string, rejectedExtensions, excludedPaths map[string]bool) []string {
+	var resources []string
+	// Regex pour trouver les URLs dans les propriétés CSS
+	re := regexp.MustCompile(`url\(['"]?(.*?)['"]?\)`)
+	matches := re.FindAllStringSubmatch(cssContent, -1)
+
+	for _, match := range matches {
+		if len(match) > 1 {
+			resource := match[1]
+			// Vérifier les extensions et exclusions
+			if ext := filepath.Ext(resource); rejectedExtensions[ext] {
+				continue
+			}
+			if excludedPaths[resource] {
+				continue
+			}
+			resources = append(resources, resource)
+		}
+	}
+
+	return resources
 }
 
 // ConvertLinks convertit les liens dans le fichier HTML pour une visualisation hors ligne.
