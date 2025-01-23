@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,7 +55,7 @@ func ResolvePath(path string) (string, error) {
 
 func DisplayProgressBar(current, total int64, speed float64, timeRemaining time.Duration) {
 
-	if IsBackgroundMode{
+	if IsBackgroundMode {
 		return
 	}
 
@@ -115,7 +116,6 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 	}
 	defer resp.Body.Close()
 
-	
 	log.Printf("Status %d %s\n", resp.StatusCode, http.StatusText(resp.StatusCode))
 
 	if resp.StatusCode != http.StatusOK {
@@ -163,7 +163,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 				var remainingTime time.Duration
 				if contentLength > 0 {
 					remainingBytes := contentLength - totalRead
-					remainingTime = time.Duration(float64(remainingBytes) / bytesPerSecond) * time.Second
+					remainingTime = time.Duration(float64(remainingBytes)/bytesPerSecond) * time.Second
 				}
 
 				DisplayProgressBar(totalRead, contentLength, speedMBps, remainingTime)
@@ -182,7 +182,7 @@ func DownloadFile(url, filepath string, rateLimit int64) error {
 
 	// Afficher une dernière fois la barre de progression à 100%
 	DisplayProgressBar(totalRead, contentLength, 0, 0)
-	fmt.Println();
+	fmt.Println()
 
 	log.Printf("Téléchargé [%s]\n", url)
 	log.Printf("Terminé à %s\n", time.Now().Format("2006-01-02 15:04:05"))
@@ -288,78 +288,83 @@ func CreateOutputDirectory(url string) (string, error) {
 // }
 
 func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
-    // Créer le répertoire de sortie
-    outputDir, err := CreateOutputDirectory(urll)
-    if err != nil {
-        return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
-    }
+	// Créer le répertoire de sortie
+	outputDir, err := CreateOutputDirectory(urll)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de la configuration du répertoire de sortie : %v", err)
+	}
 
-    // Télécharger la page principale
-    htmlFile := filepath.Join(outputDir, "index.html")
-    if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
-        return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
-    }
+	// Télécharger la page principale
+	htmlFile := filepath.Join(outputDir, "index.html")
+	if err := DownloadFile(urll, htmlFile, rateLimit); err != nil {
+		return fmt.Errorf("Erreur lors du téléchargement de la page principale : %v", err)
+	}
 
-    // Analyser les ressources
-    resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
-    if err != nil {
-        return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
-    }
+	// Analyser les ressources
+	resources, err := ParseResources(htmlFile, rejectedExtensions, excludedPaths)
+	if err != nil {
+		return fmt.Errorf("Erreur lors de l'analyse des ressources : %v", err)
+	}
 
-    // Résoudre l'URL de base
-    baseURL, err := url.Parse(urll)
-    if err != nil {
-        return fmt.Errorf("URL de base invalide : %v", err)
-    }
+	// Résoudre l'URL de base
+	baseURL, err := url.Parse(urll)
+	if err != nil {
+		return fmt.Errorf("URL de base invalide : %v", err)
+	}
 
-    // Télécharger les ressources en parallèle
-    var wg sync.WaitGroup
-    for _, resource := range resources {
-        if isExcluded(resource, excludedPaths) {
-            log.Printf("Ressource exclue : %s\n", resource)
-            continue
-        }
+	// Télécharger les ressources en parallèle
+	var wg sync.WaitGroup
+	for _, resource := range resources {
+		if isExcluded(resource, excludedPaths) {
+			log.Printf("Ressource exclue : %s\n", resource)
+			continue
+		}
 
-        wg.Add(1)
-        go func(resource string) {
-            defer wg.Done()
+		wg.Add(1)
+		go func(resource string) {
+			defer wg.Done()
 
-            // Résoudre les URLs relatives
-            resourceURL, err := baseURL.Parse(resource)
-            if err != nil {
-                log.Printf("Lien invalide : %s\n", resource)
-                return
-            }
+			// Résoudre les URLs relatives
+			resourceURL, err := baseURL.Parse(resource)
+			if err != nil {
+				log.Printf("Lien invalide : %s\n", resource)
+				return
+			}
 
-            // Déterminer le chemin de destination
-            var resourcePath string
-            if strings.Contains(resource, "/") || strings.Contains(resource, "\\") {
-                // Si la ressource contient un chemin avec un sous-dossier
-                resourcePath = filepath.Join(outputDir, resource)
-            } else {
-                // Sinon, placer dans le répertoire racine
-                resourcePath = filepath.Join(outputDir, filepath.Base(resource))
-            }
+			// Déterminer le chemin de destination
+			var resourcePath string
+			if strings.Contains(resource, "/") || strings.Contains(resource, "\\") {
+				// Si la ressource contient un chemin avec un sous-dossier
+				resourcePath = filepath.Join(outputDir, resource)
+			} else {
+				// Sinon, placer dans le répertoire racine
+				resourcePath = filepath.Join(outputDir, filepath.Base(resource))
+			}
 
-            // Créer les répertoires nécessaires
-            os.MkdirAll(filepath.Dir(resourcePath), os.ModePerm)
+			// Créer les répertoires nécessaires
+			os.MkdirAll(filepath.Dir(resourcePath), os.ModePerm)
 
-            // Télécharger la ressource
-            if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
-                log.Printf("Erreur lors du téléchargement de la ressource : %s\n", resource)
-            }
-        }(resource)
-    }
-    wg.Wait()
+			// Télécharger la ressource
+			if err := DownloadFile(resourceURL.String(), resourcePath, rateLimit); err != nil {
+				log.Printf("Erreur lors du téléchargement de la ressource : %s\n", resource)
+			}
+		}(resource)
+	}
+	wg.Wait()
 
-    // Convertir les liens
-    if convertLinks {
-        if err := ConvertLinks(htmlFile, outputDir); err != nil {
-            return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
-        }
-    }
+	// Convertir les liens
+	if convertLinks {
+		if err := ConvertLinks(htmlFile, outputDir); err != nil {
+			return fmt.Errorf("Erreur lors de la conversion des liens : %v", err)
+		}
+	}
 
-    return nil
+	err = CorrectLinks(htmlFile, outputDir)
+	if err != nil {
+		return fmt.Errorf("css files won't be uploaded!")
+	}
+
+	return nil
 }
 
 func isExcluded(resource string, excludedPaths map[string]bool) bool {
@@ -441,3 +446,28 @@ func ConvertLinks(htmlFile, outputDir string) error {
 	return nil
 }
 
+func CorrectLinks(htmlFile, outputDir string) error {
+
+	file, err := os.ReadFile(htmlFile)
+	if err != nil {
+		return fmt.Errorf("error reading HTML file: %v", err)
+	}
+
+	// Convert the file content to a string
+	content := string(file)
+
+	// Use a regular expression to find and replace CSS link paths
+	// This will match href attributes containing /css and ending with .css
+	cssLinkRegex := regexp.MustCompile(`href=["'](/css/)([^"']+\.css)["']`)
+	content = cssLinkRegex.ReplaceAllString(content, `href="css/$2"`)
+
+	// Create the full path for the new converted file
+	newFilePath := filepath.Join(outputDir, "index.html")
+
+	// Write the modified content to the new file
+	if err := os.WriteFile(newFilePath, []byte(content), 0644); err != nil {
+		return fmt.Errorf("error writing converted file: %v", err)
+	}
+
+	return nil
+}
