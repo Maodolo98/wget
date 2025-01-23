@@ -364,6 +364,11 @@ func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPat
 		return fmt.Errorf("Erreur lors du traitement de index.html : %v", err)
 	}
 
+	err = CorrectLinks(htmlFile, outputDir)
+	if err != nil {
+		return fmt.Errorf("failed to link css files")
+	}
+
 	return nil
 }
 
