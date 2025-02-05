@@ -266,28 +266,12 @@ func CreateOutputDirectory(url string) (string, error) {
 	return outputDir, nil
 }
 
-// Fonction pour résoudre les URL relatives
-// func resolveRelativeURL(baseURL, resourceURL string) string {
-// 	// Vérifier si l'URL est absolue (commence par http:// ou https://)
-// 	if strings.HasPrefix(resourceURL, "http://") || strings.HasPrefix(resourceURL, "https://") {
-// 		return resourceURL
-// 	}
-
-// 	// Si l'URL est relative, la résoudre en utilisant l'URL de base
-// 	base, err := url.Parse(baseURL)
-// 	if err != nil {
-// 		log.Fatalf("Erreur lors de la résolution de l'URL de base : %v", err)
-// 	}
-
-// 	relativeURL, err := base.Parse(resourceURL)
-// 	if err != nil {
-// 		log.Fatalf("Erreur lors de la résolution de l'URL relative : %v", err)
-// 	}
-
-// 	return relativeURL.String()
-// }
-
 func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPaths map[string]bool, convertLinks bool) error {
+	// Nettoyer le dossier existant avant de commencer
+	if err := cleanExistingDirectory(urll); err != nil {
+		return err
+	}
+
 	// Créer le répertoire de sortie
 	outputDir, err := CreateOutputDirectory(urll)
 	if err != nil {
@@ -315,6 +299,11 @@ func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPat
 	// Télécharger les ressources en parallèle
 	var wg sync.WaitGroup
 	for _, resource := range resources {
+		// Vérifier si la ressource est dans un dossier http: ou https:
+		if isHttpDirectory(resource) {
+			continue
+		}
+
 		if isExcluded(resource, excludedPaths) {
 			log.Printf("Ressource exclue : %s\n", resource)
 			continue
@@ -334,11 +323,15 @@ func MirrorWebsite(urll string, rateLimit int64, rejectedExtensions, excludedPat
 			// Déterminer le chemin de destination
 			var resourcePath string
 			if strings.Contains(resource, "/") || strings.Contains(resource, "\\") {
-				// Si la ressource contient un chemin avec un sous-dossier
 				resourcePath = filepath.Join(outputDir, resource)
 			} else {
-				// Sinon, placer dans le répertoire racine
 				resourcePath = filepath.Join(outputDir, filepath.Base(resource))
+			}
+
+			// Vérifier à nouveau le chemin de destination
+			if isHttpDirectory(resourcePath) {
+				log.Printf("Chemin de destination ignoré (http/https) : %s\n", resourcePath)
+				return
 			}
 
 			// Créer les répertoires nécessaires
@@ -391,7 +384,6 @@ func ProcessIndexHTML(filePath string) error {
 
 	return nil
 }
-
 
 func isExcluded(resource string, excludedPaths map[string]bool) bool {
 	// Si la ressource est un chemin absolu ou relatif
@@ -533,5 +525,43 @@ func CorrectLinks(htmlFile, outputDir string) error {
 		return fmt.Errorf("error writing converted file: %v", err)
 	}
 
+	return nil
+}
+
+// Vérifie si un chemin contient des dossiers http: ou https:
+func isHttpDirectory(path string) bool {
+	parts := strings.Split(path, "/")
+	for _, part := range parts {
+		if part == "http:" || part == "https:" || part == "DanyShaanan.com" {
+			return true
+		}
+	}
+
+	// Vérification pour les chemins Windows
+	winParts := strings.Split(path, "\\")
+	for _, part := range winParts {
+		if part == "http:" || part == "https:" || part == "DanyShaanan.com" {
+			return true
+		}
+	}
+
+	return false
+}
+
+// Nouvelle fonction pour supprimer un dossier existant s'il existe
+func cleanExistingDirectory(url string) error {
+	// Extraire le nom du domaine pour le dossier
+	domain := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
+	domain = strings.Split(domain, "/")[0] // Garder uniquement le domaine principal
+
+	// Vérifier si le dossier existe
+	if _, err := os.Stat(domain); !os.IsNotExist(err) {
+		// Le dossier existe, on le supprime
+		log.Printf("Suppression du dossier existant : %s\n", domain)
+		err := os.RemoveAll(domain)
+		if err != nil {
+			return fmt.Errorf("erreur lors de la suppression du dossier existant : %v", err)
+		}
+	}
 	return nil
 }
