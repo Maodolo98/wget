@@ -532,7 +532,7 @@ func CorrectLinks(htmlFile, outputDir string) error {
 func isHttpDirectory(path string) bool {
 	parts := strings.Split(path, "/")
 	for _, part := range parts {
-		if part == "http:" || part == "https:" || part == "DanyShaanan.com" {
+		if part == "http:" || part == "https:" || part == "DanyShaanan.com" || part ==  "cdn.intergient.com"{
 			return true
 		}
 	}
@@ -540,7 +540,7 @@ func isHttpDirectory(path string) bool {
 	// Vérification pour les chemins Windows
 	winParts := strings.Split(path, "\\")
 	for _, part := range winParts {
-		if part == "http:" || part == "https:" || part == "DanyShaanan.com" {
+		if part == "http:" || part == "https:" || part == "DanyShaanan.com"  || part ==  "cdn.intergient.com" {
 			return true
 		}
 	}
